@@ -18,6 +18,7 @@
     </queries>
 
     <application
+        android:name=".HubAlertApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Hub Alert"

@@ -3,6 +3,7 @@ package com.darsh.hubalert
 import android.content.Context
 import android.net.Uri
 import android.provider.Settings
+import java.util.Calendar
 
 /** All user settings, stored in SharedPreferences. */
 class Prefs(context: Context) {
@@ -45,6 +46,32 @@ class Prefs(context: Context) {
     var vibrate: Boolean
         get() = sp.getBoolean("vibrate", true)
         set(v) = sp.edit().putBoolean("vibrate", v).apply()
+
+    /** Sleep mode: between these times (minutes after midnight) the app does nothing. */
+    var sleepEnabled: Boolean
+        get() = sp.getBoolean("sleep_enabled", false)
+        set(v) = sp.edit().putBoolean("sleep_enabled", v).apply()
+
+    var sleepStart: Int
+        get() = sp.getInt("sleep_start", 23 * 60)
+        set(v) = sp.edit().putInt("sleep_start", v.coerceIn(0, 24 * 60 - 1)).apply()
+
+    var sleepEnd: Int
+        get() = sp.getInt("sleep_end", 7 * 60)
+        set(v) = sp.edit().putInt("sleep_end", v.coerceIn(0, 24 * 60 - 1)).apply()
+
+    /** True when sleep mode is on and the time is inside its window (which may cross midnight). */
+    fun isSleepingNow(now: Calendar = Calendar.getInstance()): Boolean {
+        if (!sleepEnabled) return false
+        val m = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        val s = sleepStart
+        val e = sleepEnd
+        return when {
+            s == e -> false
+            s < e -> m in s until e
+            else -> m >= s || m < e
+        }
+    }
 
     /** The alert sound, or null for silent. Defaults to the phone's notification sound. */
     fun soundUri(): Uri? = when (val s = sp.getString("sound_uri", null)) {

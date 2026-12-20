@@ -22,7 +22,7 @@ object AlertController {
 
     @Volatile
     var current: Alert? = null
-        private set
+        internal set
 
     /** Notification keys shown since the overlay opened; Dismiss clears all of them. */
     val shownKeys = LinkedHashSet<String>()

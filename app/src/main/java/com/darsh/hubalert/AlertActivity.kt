@@ -1,29 +1,32 @@
 package com.darsh.hubalert
 
-import android.app.Activity
 import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.ImageView
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
-import android.window.OnBackInvokedDispatcher
+import androidx.activity.SystemBarStyle
+import androidx.activity.addCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.util.Date
 import kotlin.math.ceil
 
 /** Full-screen overlay shown over the lock screen with the snapshot and a Dismiss button. */
-class AlertActivity : Activity() {
+class AlertActivity : AppCompatActivity() {
 
     private lateinit var prefs: Prefs
     private lateinit var badge: TextView
@@ -34,7 +37,7 @@ class AlertActivity : Activity() {
     private lateinit var photo: ImageView
     private lateinit var noPhoto: TextView
     private lateinit var countdown: TextView
-    private lateinit var progress: ProgressBar
+    private lateinit var progress: LinearProgressIndicator
 
     private var deadline = 0L
     private var totalMs = 30_000L
@@ -51,7 +54,7 @@ class AlertActivity : Activity() {
             }
             val secs = ceil(left / 1000.0).toInt()
             countdown.text = "Screen turns off in $secs s"
-            progress.progress = (left * 1000 / totalMs).toInt()
+            progress.setProgressCompat((left * 1000 / totalMs).toInt(), false)
             AlertController.main.postDelayed(this, 100)
         }
     }
@@ -64,13 +67,16 @@ class AlertActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            SystemBarStyle.dark(Color.TRANSPARENT),
+            SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        Ui.edgeToEdge(window)
         setContentView(R.layout.activity_alert)
-        Ui.padForSystemBars(findViewById(R.id.content))
+        Ui.padForInsets(findViewById(R.id.content))
 
         prefs = Prefs(this)
         badge = findViewById(R.id.badge)
@@ -82,15 +88,12 @@ class AlertActivity : Activity() {
         noPhoto = findViewById(R.id.no_photo)
         countdown = findViewById(R.id.countdown)
         progress = findViewById(R.id.progress)
-        photoFrame.clipToOutline = true
-
-        findViewById<Button>(R.id.dismiss).setOnClickListener { dismiss() }
+        findViewById<View>(R.id.dismiss).setOnClickListener { dismiss() }
         photoFrame.setOnClickListener { openInApp() }
+        findViewById<View>(R.id.open_hint).setOnClickListener { openInApp() }
 
-        if (Build.VERSION.SDK_INT >= 33) {
-            // Back does nothing: use Dismiss, or let the timer run out.
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {}
-        }
+        // Back does nothing: use Dismiss, or let the timer run out.
+        onBackPressedDispatcher.addCallback(this) {}
 
         val a = AlertController.current
         if (a == null) {
@@ -101,9 +104,9 @@ class AlertActivity : Activity() {
         // The launch notification has done its job; keep the shade clean.
         getSystemService(android.app.NotificationManager::class.java).cancel(AlertController.NOTIF_ID)
 
-        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOffReceiver, filter, RECEIVER_NOT_EXPORTED)
-        else registerReceiver(screenOffReceiver, filter)
+        ContextCompat.registerReceiver(
+            this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         receiverRegistered = true
 
         showAlert(a, fresh = true)
@@ -116,16 +119,11 @@ class AlertActivity : Activity() {
         if (a.id != shownId) showAlert(a, fresh = true)
     }
 
-    @Deprecated("Back is ignored on purpose")
-    @Suppress("DEPRECATION", "MissingSuperCall")
-    override fun onBackPressed() {
-        // Ignored on Android 12 and older too.
-    }
-
     fun showAlert(a: Alert, fresh: Boolean) {
         if (closing) return
         shownId = a.id
-        badge.text = if (prefs.matchAll && !a.isTest) "SECURITY ALERT" else "PERSON DETECTED"
+        badge.text = if (prefs.matchAll && !a.isTest) "Security alert" else "Person detected"
+        findViewById<TextView>(R.id.open_hint).text = "Open in ${a.appLabel}"
         title.text = a.title.ifBlank { "Person detected" }
         body.text = a.text
         body.visibility = if (a.text.isBlank()) View.GONE else View.VISIBLE

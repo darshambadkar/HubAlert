@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/content"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/overlay_bg"
+    android:background="?attr/colorSurfaceContainerLowest"
     android:orientation="vertical"
     android:paddingStart="20dp"
     android:paddingTop="16dp"
@@ -11,38 +12,40 @@
     android:paddingBottom="20dp">
 
     <LinearLayout
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:background="@drawable/badge_bg"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="6dp">
 
         <View
-            android:layout_width="10dp"
-            android:layout_height="10dp"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
             android:background="@drawable/dot_red" />
 
         <TextView
             android:id="@+id/badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:letterSpacing="0.12"
-            android:text="PERSON DETECTED"
-            android:textColor="#FF7A7E"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:layout_marginStart="8dp"
+            android:text="Person detected"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
+            android:textColor="?attr/colorOnErrorContainer" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="16dp"
         android:ellipsize="end"
         android:maxLines="2"
-        android:textColor="#FFFFFF"
-        android:textSize="26sp"
-        android:textStyle="bold" />
+        android:textAppearance="?attr/textAppearanceHeadlineMedium"
+        android:textColor="?attr/colorOnSurface" />
 
     <TextView
         android:id="@+id/body"
@@ -51,27 +54,28 @@
         android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="3"
-        android:textColor="#B8C0CC"
-        android:textSize="16sp" />
+        android:textAppearance="?attr/textAppearanceBodyLarge"
+        android:textColor="?attr/colorOnSurfaceVariant" />
 
     <TextView
         android:id="@+id/meta"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:textColor="#7D8796"
-        android:textSize="13sp" />
+        android:layout_marginTop="4dp"
+        android:textAppearance="?attr/textAppearanceLabelLarge"
+        android:textColor="?attr/colorOnSurfaceVariant" />
 
-    <FrameLayout
+    <com.google.android.material.card.MaterialCardView
         android:id="@+id/photo_frame"
+        style="@style/Widget.Material3.CardView.Filled"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="16dp"
         android:layout_weight="1"
-        android:background="@drawable/photo_bg"
         android:clickable="true"
         android:focusable="true"
-        android:foreground="?android:attr/selectableItemBackground">
+        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+        app:cardCornerRadius="28dp">
 
         <ImageView
             android:id="@+id/photo"
@@ -87,55 +91,51 @@
             android:gravity="center"
             android:padding="24dp"
             android:text="This notification has no photo"
-            android:textColor="#7D8796"
-            android:textSize="15sp"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:visibility="gone" />
 
-        <TextView
+        <com.google.android.material.chip.Chip
             android:id="@+id/open_hint"
+            style="@style/Widget.Material3.Chip.Assist.Elevated"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|center_horizontal"
-            android:layout_margin="12dp"
-            android:background="@drawable/chip_bg"
-            android:paddingStart="14dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="6dp"
-            android:text="Tap to open in Secure Hub"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
-    </FrameLayout>
+            android:layout_marginBottom="12dp"
+            android:text="Open in Secure Hub"
+            app:chipIcon="@drawable/ic_open"
+            app:chipIconVisible="true" />
+    </com.google.android.material.card.MaterialCardView>
 
     <TextView
         android:id="@+id/countdown"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="18dp"
+        android:layout_marginTop="20dp"
         android:gravity="center"
-        android:textColor="#B8C0CC"
-        android:textSize="14sp" />
+        android:textAppearance="?attr/textAppearanceLabelLarge"
+        android:textColor="?attr/colorOnSurfaceVariant" />
 
-    <ProgressBar
+    <com.google.android.material.progressindicator.LinearProgressIndicator
         android:id="@+id/progress"
-        style="@android:style/Widget.Material.ProgressBar.Horizontal"
         android:layout_width="match_parent"
-        android:layout_height="6dp"
-        android:layout_marginTop="8dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
         android:max="1000"
         android:progress="1000"
-        android:progressDrawable="@drawable/progress_red" />
+        app:trackCornerRadius="4dp"
+        app:trackThickness="8dp" />
 
-    <Button
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/dismiss"
+        style="@style/Widget.Material3.Button"
         android:layout_width="match_parent"
-        android:layout_height="68dp"
-        android:layout_marginTop="18dp"
-        android:background="@drawable/btn_dismiss"
-        android:stateListAnimator="@null"
+        android:layout_height="76dp"
+        android:layout_marginTop="20dp"
         android:text="Dismiss"
-        android:textAllCaps="false"
-        android:textColor="#FFFFFF"
-        android:textSize="19sp"
-        android:textStyle="bold" />
+        android:textAppearance="?attr/textAppearanceTitleLarge"
+        app:cornerRadius="38dp"
+        app:icon="@drawable/ic_close"
+        app:iconGravity="textStart"
+        app:iconSize="26dp" />
 </LinearLayout>

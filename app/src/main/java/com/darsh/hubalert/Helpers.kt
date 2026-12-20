@@ -19,12 +19,9 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.OpenableColumns
 import android.provider.Settings
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.View
-import android.view.Window
-import android.view.WindowInsets
-import android.widget.EditText
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /** Plays the chosen alert sound once. */
 object SoundPlayer {
@@ -128,7 +125,7 @@ object TestAlert {
         }, delayMs)
     }
 
-    private fun samplePhoto(): Bitmap {
+    internal fun samplePhoto(): Bitmap {
         val w = 960
         val h = 720
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -153,53 +150,26 @@ object TestAlert {
 }
 
 object Ui {
-    /** Draw behind the status and navigation bars on every Android version. */
-    @Suppress("DEPRECATION")
-    fun edgeToEdge(w: Window) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            w.setDecorFitsSystemWindows(false)
-        } else {
-            w.decorView.systemUiVisibility = w.decorView.systemUiVisibility or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        }
-        w.statusBarColor = Color.TRANSPARENT
-        w.navigationBarColor = Color.TRANSPARENT
-    }
-
-    /** Adds the system bar sizes to the view's own padding. */
-    fun padForSystemBars(v: View) {
+    /**
+     * Pads a view by the system bars (and keyboard) so content isn't hidden behind them.
+     * [top]/[bottom] choose which edges to pad; the view's own padding is kept.
+     */
+    fun padForInsets(v: View, top: Boolean = true, bottom: Boolean = true) {
         val l = v.paddingLeft
         val t = v.paddingTop
         val r = v.paddingRight
-        val btm = v.paddingBottom
-        v.setOnApplyWindowInsetsListener { view, insets ->
-            if (Build.VERSION.SDK_INT >= 30) {
-                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
-                view.setPadding(l + i.left, t + i.top, r + i.right, btm + maxOf(i.bottom, ime))
-                // Keep the field being typed in visible above the keyboard.
-                if (ime > 0) view.post {
-                    view.findFocus()?.let { f -> f.requestRectangleOnScreen(android.graphics.Rect(0, 0, f.width, f.height)) }
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                view.setPadding(
-                    l + insets.systemWindowInsetLeft, t + insets.systemWindowInsetTop,
-                    r + insets.systemWindowInsetRight, btm + insets.systemWindowInsetBottom
-                )
-            }
+        val b = v.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(v) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            view.setPadding(
+                l + bars.left,
+                t + if (top) bars.top else 0,
+                r + bars.right,
+                b + if (bottom) maxOf(bars.bottom, ime) else 0,
+            )
             insets
         }
-        v.requestApplyInsets()
-    }
-
-    fun EditText.onTextChanged(cb: (String) -> Unit) {
-        addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) = cb(s?.toString().orEmpty())
-        })
+        ViewCompat.requestApplyInsets(v)
     }
 }

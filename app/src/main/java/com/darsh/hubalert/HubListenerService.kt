@@ -50,7 +50,10 @@ class HubListenerService : NotificationListenerService() {
 
     private fun handle(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
-        if (!TargetApps.isTarget(this, sbn.packageName)) return
+        val prefs = Prefs(this)
+        if (sbn.packageName != prefs.targetPackage) return
+        // Sleep mode: stop here. No parsing, no logging, no overlay.
+        if (prefs.isSleepingNow()) return
         val n = sbn.notification ?: return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
@@ -65,7 +68,6 @@ class HubListenerService : NotificationListenerService() {
         lastSig = sig
         lastSigAt = now
 
-        val prefs = Prefs(this)
         val rejected = when {
             !prefs.enabled -> "Not shown: alerts are turned off"
             else -> prefs.rejectReason(p.allText, p.photo != null)
