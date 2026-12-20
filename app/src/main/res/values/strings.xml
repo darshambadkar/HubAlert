@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_description">Hub Alert uses this only to turn your screen off (like pressing the power button) after you dismiss a Secure Hub alert or after its timer ends. It does not read or change anything on your screen.</string>
+    <string name="a11y_summary">Turns the screen off after a Secure Hub alert</string>
+</resources>
