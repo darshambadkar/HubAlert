@@ -19,6 +19,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Log
 import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -40,7 +41,10 @@ object SoundPlayer {
             player = mp
             mp.setAudioAttributes(attrs)
             mp.setDataSource(ctx.applicationContext, uri)
-            mp.setOnPreparedListener { it.start() }
+            mp.setOnPreparedListener {
+                it.start()
+                Log.i("HubAlert", "Alert sound playing (${if (prefs.bypassSilent) "alarm" else "notification"} volume)")
+            }
             mp.setOnCompletionListener { release(it) }
             mp.setOnErrorListener { p, _, _ -> release(p); true }
             mp.prepareAsync()

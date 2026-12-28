@@ -4,8 +4,11 @@ import android.Manifest
 import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.media.RingtoneManager
 import android.net.Uri
@@ -25,6 +28,7 @@ import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.card.MaterialCardView
@@ -92,8 +96,19 @@ class MainActivity : AppCompatActivity() {
         bindSettings()
     }
 
+    /** Keeps the status card right (e.g. "Sleep mode") while this screen stays open. */
+    private val clockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) = refreshStatus()
+    }
+
     override fun onResume() {
         super.onResume()
+        val clock = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(this, clockReceiver, clock, ContextCompat.RECEIVER_NOT_EXPORTED)
         refreshSetup()
         refreshTarget()
         refreshSound()
@@ -112,6 +127,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        unregisterReceiver(clockReceiver)
         if (AlertController.overlay == null) SoundPlayer.stop()
     }
 

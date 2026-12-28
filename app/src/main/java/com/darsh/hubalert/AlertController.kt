@@ -65,17 +65,23 @@ object AlertController {
 
         // Phone unlocked (only happens for "Show now" tests): just open it.
         if (!ScreenState.isLockedOrOff(ctx)) {
+            Log.i(TAG, "Opening overlay directly (phone unlocked)")
             startDirect(ctx, intent)
             return
         }
 
         if (fullScreenIntentUsable(ctx)) {
+            Log.i(TAG, "Opening overlay with a full-screen notification")
             postFullScreenNotification(ctx, intent)
             // If the system showed a banner instead of opening the overlay, open it ourselves.
             main.postDelayed({
-                if (overlay == null && current != null) startDirect(ctx, intent)
+                if (overlay == null && current != null) {
+                    Log.i(TAG, "Full-screen notification did not open the overlay; opening it directly")
+                    startDirect(ctx, intent)
+                }
             }, 1500)
         } else {
+            Log.i(TAG, "Full-screen notifications unavailable; opening overlay directly")
             startDirect(ctx, intent)
         }
     }

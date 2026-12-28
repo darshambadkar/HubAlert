@@ -1,6 +1,7 @@
 package com.darsh.hubalert
 
 import android.app.Notification
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -63,21 +64,27 @@ class HubListenerService : NotificationListenerService() {
         // The same notification is often re-posted (e.g. once the image has downloaded).
         // Skip exact repeats; let through updates that add a photo or change the text.
         val sig = "${sbn.key}|${p.title}|${p.text}|${p.photoKind}"
-        val now = System.currentTimeMillis()
-        if (sig == lastSig && now - lastSigAt < 120_000) return
+        // Uptime, not the wall clock: a clock change must not hide a real alert.
+        val tick = SystemClock.elapsedRealtime()
+        if (sig == lastSig && tick - lastSigAt < 120_000) return
         lastSig = sig
-        lastSigAt = now
+        lastSigAt = tick
+        val now = System.currentTimeMillis()
 
         val rejected = when {
             !prefs.enabled -> "Not shown: alerts are turned off"
             else -> prefs.rejectReason(p.allText, p.photo != null)
-                ?: if (!ScreenState.isLockedOrOff(this)) "Not shown: phone was unlocked" else null
+                // While the overlay is up it is what keeps the screen on, so a newer alert updates it.
+                ?: if (!ScreenState.isLockedOrOff(this) && AlertController.overlay == null) {
+                    "Not shown: phone was unlocked"
+                } else {
+                    null
+                }
         }
 
-        AlertLog.add(
-            this,
-            AlertLog.Entry(now, p.title, p.text, p.photoKind, rejected ?: "Shown on lock screen")
-        )
+        val result = rejected ?: "Shown on lock screen"
+        AlertLog.add(this, AlertLog.Entry(now, p.title, p.text, p.photoKind, result))
+        Log.i(TAG, "Notification \"${p.title}\" (${p.photoKind}): $result")
         if (rejected != null) return
 
         val label = TargetApps.label(this, sbn.packageName) ?: "Secure Hub"

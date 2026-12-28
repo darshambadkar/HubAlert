@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.format.DateFormat
+import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
@@ -27,6 +28,10 @@ import kotlin.math.ceil
 
 /** Full-screen overlay shown over the lock screen with the snapshot and a Dismiss button. */
 class AlertActivity : AppCompatActivity() {
+
+    private companion object {
+        const val TAG = "HubAlert"
+    }
 
     private lateinit var prefs: Prefs
     private lateinit var badge: TextView
@@ -121,6 +126,7 @@ class AlertActivity : AppCompatActivity() {
 
     fun showAlert(a: Alert, fresh: Boolean) {
         if (closing) return
+        Log.i(TAG, "Overlay showing \"${a.title}\" photo=${a.photo != null} fresh=$fresh")
         shownId = a.id
         badge.text = if (prefs.matchAll && !a.isTest) "Security alert" else "Person detected"
         findViewById<TextView>(R.id.open_hint).text = "Open in ${a.appLabel}"
@@ -158,11 +164,14 @@ class AlertActivity : AppCompatActivity() {
         closing = true
         AlertController.main.removeCallbacks(tick)
         SoundPlayer.stop()
-        if (clearFromShade) HubListenerService.dismissKeys(AlertController.shownKeys.toList())
+        val keys = AlertController.shownKeys.toList()
+        if (clearFromShade) HubListenerService.dismissKeys(keys)
         AlertController.endSession(this)
         if (AlertController.overlay === this) AlertController.overlay = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (turnOff && !ScreenControl.turnOff(this)) {
+        val off = turnOff && ScreenControl.turnOff(this)
+        Log.i(TAG, "Overlay closed: turnOff=$turnOff screenOff=$off clearedFromShade=${if (clearFromShade) keys.size else 0}")
+        if (turnOff && !off) {
             Toast.makeText(
                 this, "Turn on the Hub Alert screen-off service so the screen can be switched off",
                 Toast.LENGTH_LONG
