@@ -24,13 +24,20 @@ class ScreenOffService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
-        if (instance === this) instance = null
+        stopped()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        if (instance === this) instance = null
+        stopped()
         super.onDestroy()
+    }
+
+    private fun stopped() {
+        if (instance !== this) return
+        instance = null
+        // Android takes away the windows this service showed (the pop-up), so let go of it too.
+        PopupAlert.serviceStopped()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}

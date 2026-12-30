@@ -328,7 +328,7 @@
                         android:paddingStart="20dp"
                         android:paddingEnd="20dp"
                         android:paddingBottom="12dp"
-                        android:text="When your phone is unlocked, the alert grows out of the front camera with the photo, Dismiss and Open app. It hides by itself after 15 seconds. Needs Display over other apps." />
+                        android:text="When your phone is unlocked, the alert grows out of the front camera, above every notification banner, with the photo, Dismiss and Open app. It hides by itself after 15 seconds. Uses the Screen-off service (or, without it, Display over other apps)." />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

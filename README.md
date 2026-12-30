@@ -3,7 +3,7 @@
 Shows Godrej Secure Hub's person-detection alerts with the photo: full screen on the lock screen, and as a pop-up while you use the phone.
 
 - When the phone is **locked or the screen is off**: a full-screen overlay over the lock screen (details below).
-- When the phone is **unlocked and in use**: a pop-up over whatever app you're in. It grows out of the front camera hole and is mostly the photo at the photo's own shape. It sits just below Secure Hub's own banner, so the banner never covers the photo (when Secure Hub's banners are off, it moves up to the top half of the screen). **Dismiss** and **Open app** sit side by side. It hides by itself after **15 seconds** and never takes over the keyboard or the rest of the screen. It uses Android's "Display over other apps", not a notification, and can be turned off in settings.
+- When the phone is **unlocked and in use**: a pop-up over whatever app you're in. It grows out of the front camera hole, sits in the top half of the screen above every notification banner (Secure Hub's included), and is mostly the photo at the photo's own shape, with nothing written over it. **Dismiss** and **Open app** sit side by side. It hides by itself after **15 seconds** and never takes over the keyboard or the rest of the screen. It is drawn through the Screen-off service (an accessibility service, which Android lets show windows above notification banners), not as a notification, and can be turned off in settings. Without that service it falls back to "Display over other apps", which Android keeps below banners, and then sits just below Secure Hub's banner.
 - Plays a short sound that you choose (phone sounds or any audio file), and can vibrate.
 - **Dismiss** (bottom of the screen) closes the overlay, removes the alert from the notification shade and turns the screen off.
 - If you don't touch it, the screen turns off after **30 seconds** (you can change this). The Secure Hub notification stays in the shade so you can look at it later.
@@ -28,8 +28,8 @@ Watched app: `com.godrej.securehub` (you can change it in the app).
 2. Open **Hub Alert** and go down the **Setup** list until every required item has a green tick:
    - **Notification access**: reads Secure Hub's alerts and clears them on Dismiss.
    - **Allow notifications** and **Full-screen alerts**: let the overlay open over the lock screen.
-   - **Screen-off service** (Accessibility → Hub Alert → On): turns the screen off. Fingerprint and face unlock keep working.
-   - Recommended: **Display over other apps** (needed for the pop-up while you use the phone) and **No battery restrictions**.
+   - **Screen-off service** (Accessibility → Hub Alert → On): turns the screen off, and shows the pop-up above notification banners. Fingerprint and face unlock keep working.
+   - Recommended: **Display over other apps** (a backup for the pop-up) and **No battery restrictions**.
 3. On Android 13 and newer, if a toggle is greyed out or says "Restricted setting": open **App info → ⋮ (top right) → Allow restricted settings**, then try again. Android does this for any app installed from a file.
 4. Tap **Show now** to see the pop-up, and **Test in 10 s** then lock the phone to see the lock screen alert.
 
@@ -40,12 +40,12 @@ Watched app: `com.godrej.securehub` (you can change it in the app).
 | `HubListenerService` | Notification listener. Reads Secure Hub's notifications (title, text, big picture or large icon), checks the keywords, and clears them on Dismiss. |
 | `AlertController` | Opens the overlay over the lock screen through a full-screen-intent notification. If that's blocked it starts the overlay directly. |
 | `AlertActivity` | The overlay: photo, countdown, sound, Dismiss. Shown over the lock screen without unlocking. |
-| `PopupAlert` | The pop-up while the phone is unlocked: a "Display over other apps" window that doesn't take focus. Finds the camera hole from Android's display-cutout information and animates the card out of it and back. |
-| `ScreenOffService` | Accessibility service that only runs "lock screen" (the same as pressing power). It reads nothing. |
+| `PopupAlert` | The pop-up while the phone is unlocked: a window shown through `ScreenOffService` (so it is above notification banners) that doesn't take focus, or a "Display over other apps" window as a backup. Finds the camera hole from Android's display-cutout information and animates the card out of it and back. Once the card is in place its window shrinks to the card, so touches around it still reach the app below. |
+| `ScreenOffService` | Accessibility service that runs "lock screen" (the same as pressing power) and holds the pop-up's window. It reads nothing. |
 | Sleep mode | Checked first thing when a Secure Hub notification arrives. Inside the window the app stops there: nothing is read, logged or shown. The app has no timers or background polling, so while it sleeps it uses essentially no battery. |
 | `AdminReceiver` | Optional backup way to turn the screen off (device admin). Can make the next unlock ask for your PIN. |
 
-Android itself hides other apps' pop-ups while its own Settings app (and some banking apps) is open, so there you only get Secure Hub's normal notification.
+With the Screen-off service on, the pop-up also shows over Android's Settings app and apps that hide other apps' pop-ups (some banking apps). With only the "Display over other apps" backup, Android hides it there and you get Secure Hub's normal notification.
 
 The **Recent Secure Hub notifications** list in the app shows each notification it saw, whether it had a photo, and whether it was shown. If an alert didn't appear, check this list first. You may need to change the keywords to match Secure Hub's wording.
 

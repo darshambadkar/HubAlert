@@ -67,7 +67,8 @@ object PopupAlert {
     /** Why the pop-up can't be used, or null when it can. */
     fun unavailableReason(ctx: Context): String? = when {
         !Prefs(ctx).popupWhenUnlocked -> "pop-up is turned off"
-        !Settings.canDrawOverlays(ctx) -> "pop-up needs Display over other apps"
+        ScreenOffService.instance == null && !Settings.canDrawOverlays(ctx) ->
+            "pop-up needs the Screen-off service or Display over other apps"
         else -> null
     }
 
@@ -81,8 +82,16 @@ object PopupAlert {
                 return@post
             }
             p?.removeNow()
+            // Through the Screen-off (accessibility) service the pop-up is drawn above everything,
+            // notification banners and the status bar included. "Display over other apps" windows
+            // always stay below banners, so that is only the backup.
+            val service = ScreenOffService.instance
+            if (service == null && !Settings.canDrawOverlays(app)) {
+                Log.w("HubAlert", "Could not show the pop-up: no Screen-off service and no Display over other apps")
+                return@post
+            }
             popup = try {
-                Popup(app, windowContext(app), a).also { it.open() }
+                Popup(app, service ?: windowContext(app), a, aboveBanners = service != null).also { it.open() }
             } catch (e: Exception) {
                 Log.w("HubAlert", "Could not show the pop-up", e)
                 null
@@ -93,6 +102,13 @@ object PopupAlert {
     /** Takes the pop-up away at once and leaves Secure Hub's notification alone. */
     fun hideNow(reason: String) {
         popup?.close(reason, clearFromShade = false, animate = false)
+    }
+
+    /** The Screen-off service was turned off: Android removes its windows, so let go of the pop-up. */
+    fun serviceStopped() {
+        AlertController.main.post {
+            popup?.takeIf { it.aboveBanners }?.close("screen-off service stopped", clearFromShade = false, animate = false)
+        }
     }
 
     internal fun removed(p: Popup) {
@@ -113,7 +129,13 @@ object PopupAlert {
 }
 
 /** One pop-up on screen. Lives on the main thread. */
-internal class Popup(private val app: Context, base: Context, private var alert: Alert) {
+internal class Popup(
+    private val app: Context,
+    base: Context,
+    private var alert: Alert,
+    /** Shown through the accessibility service: above notification banners and the status bar. */
+    val aboveBanners: Boolean,
+) {
 
     private companion object {
         const val TAG = "HubAlert"
@@ -138,8 +160,6 @@ internal class Popup(private val app: Context, base: Context, private var alert:
     private val photoFrame: View = root.findViewById(R.id.popup_photo_frame)
     private val photo: ImageView = root.findViewById(R.id.popup_photo)
     private val noPhoto: TextView = root.findViewById(R.id.popup_no_photo)
-    private val title: TextView = root.findViewById(R.id.popup_title)
-    private val meta: TextView = root.findViewById(R.id.popup_meta)
     private val progress: LinearProgressIndicator = root.findViewById(R.id.popup_progress)
     private val dismiss: View = root.findViewById(R.id.popup_dismiss)
     private val openApp: View = root.findViewById(R.id.popup_open)
@@ -153,7 +173,11 @@ internal class Popup(private val app: Context, base: Context, private var alert:
     private val lp = WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        if (aboveBanners) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        },
         // Not focusable and not touch-modal: typing, Back and touches outside go to the app you are using.
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -178,6 +202,10 @@ internal class Popup(private val app: Context, base: Context, private var alert:
 
     private val keys = LinkedHashSet<String>()
     private var added = false
+    /** Window height while it covers the whole width (needed while the card grows out of the hole). */
+    private var fullHeight = 0
+    /** True while the window is cut down to the card, so touches around it reach what's underneath. */
+    private var compact = false
     private var drawn = false
     private var deadline = 0L
     private var anim: ValueAnimator? = null
@@ -244,14 +272,14 @@ internal class Popup(private val app: Context, base: Context, private var alert:
         )
         displays.registerDisplayListener(displayWatch, AlertController.main)
         receiverOn = true
-        Log.i(TAG, "Pop-up showing \"${alert.title}\" photo=${alert.photo != null} fresh=true")
+        Log.i(TAG, "Pop-up showing \"${alert.title}\" photo=${alert.photo != null} fresh=true onTop=$aboveBanners")
         root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 root.viewTreeObserver.removeOnPreDrawListener(this)
                 drawn = true
                 if (closing) return true
                 logLayout()
-                morphTo(1f, 450, ENTER, fromHole = true)
+                morphTo(1f, 450, ENTER, fromHole = true) { compactWindow() }
                 return true
             }
         })
@@ -280,13 +308,14 @@ internal class Popup(private val app: Context, base: Context, private var alert:
             morphTo(1f, 300, RESIZE, fromHole = false) {
                 morph.from.set(hole)
                 morph.fromRadius = hole.width() / 2f
+                compactWindow()
             }
         } else {
             // Not on screen yet: it will still grow out of the camera hole, to the new size.
             morph.from.set(hole)
             morph.fromRadius = hole.width() / 2f
         }
-        Log.i(TAG, "Pop-up showing \"${a.title}\" photo=${a.photo != null} fresh=${!same}")
+        Log.i(TAG, "Pop-up showing \"${a.title}\" photo=${a.photo != null} fresh=${!same} onTop=$aboveBanners")
         root.post { if (!closing) logLayout() }
         if (!same) {
             startTimer()
@@ -312,6 +341,7 @@ internal class Popup(private val app: Context, base: Context, private var alert:
             return
         }
         // Shrink back into the camera hole.
+        expandWindow()
         morph.from.set(hole)
         morph.fromRadius = hole.width() / 2f
         morphTo(0f, 260, EXIT, fromHole = true) { removeNow() }
@@ -362,9 +392,10 @@ internal class Popup(private val app: Context, base: Context, private var alert:
     }
 
     private fun bind(a: Alert) {
-        title.text = a.title.ifBlank { "Person detected" }
+        // Nothing is written over the photo; the words are only read out by screen readers.
         val time = DateFormat.getTimeFormat(app).format(Date(a.time))
-        meta.text = listOf(a.text, a.appLabel, time).filter { it.isNotBlank() }.joinToString(" · ")
+        photoFrame.contentDescription = listOf(a.title.ifBlank { "Person detected" }, a.text, a.appLabel, time)
+            .filter { it.isNotBlank() }.joinToString(", ")
         if (a.photo != null) {
             photo.setImageBitmap(a.photo)
             noPhoto.visibility = View.GONE
@@ -433,9 +464,10 @@ internal class Popup(private val app: Context, base: Context, private var alert:
         val cardW = min(availW, (560 * dp).roundToInt())
         val left = s.insets.left + margin + (availW - cardW) / 2
         val highest = maxOf(s.insets.top, hole.bottom.roundToInt()) + (8 * dp).roundToInt()
-        // Secure Hub's own banner shows at the top for the first few seconds: start below it so it
-        // never covers the photo. Android puts it just under the status bar.
-        val belowBanner = if (a.bannerDp > 0) s.insets.top + ((8 + a.bannerDp + 8) * dp).roundToInt() else 0
+        // Drawn above banners, the card sits at the top. Only as a "Display over other apps" window,
+        // which Secure Hub's own banner would cover for its first few seconds, does it start below
+        // that banner. Android puts the banner just under the status bar.
+        val belowBanner = if (!aboveBanners && a.bannerDp > 0) s.insets.top + ((8 + a.bannerDp + 8) * dp).roundToInt() else 0
         val top = maxOf(highest, belowBanner)
         val innerW = cardW - card.paddingLeft - card.paddingRight
 
@@ -474,7 +506,45 @@ internal class Popup(private val app: Context, base: Context, private var alert:
         }
         morph.to.set(left.toFloat(), top.toFloat(), (left + cardW).toFloat(), (top + cardH).toFloat())
         morph.toRadius = 28 * dp
-        lp.height = top + cardH + (24 * dp).roundToInt()
+        // Full width from the top of the screen, so the card can grow out of the camera hole.
+        fullHeight = top + cardH + (24 * dp).roundToInt()
+        morph.layoutParams = FrameLayout.LayoutParams(s.w, fullHeight)
+        compact = true
+        expandWindow(apply = false)
+    }
+
+    /** The whole top of the screen: needed while the card grows out of the hole or shrinks back. */
+    private fun expandWindow(apply: Boolean = true) {
+        if (!compact) return
+        compact = false
+        lp.x = 0
+        lp.y = 0
+        lp.width = WindowManager.LayoutParams.MATCH_PARENT
+        lp.height = fullHeight
+        morph.translationX = 0f
+        morph.translationY = 0f
+        if (apply && added) wm.updateViewLayout(root, lp)
+    }
+
+    /**
+     * Just the card and its shadow, once it has finished growing. The rest of the window would
+     * otherwise swallow touches meant for the app below, or for the status bar.
+     */
+    private fun compactWindow() {
+        if (closing || !added || compact) return
+        compact = true
+        val pad = (16 * dp).roundToInt()
+        val r = morph.to
+        val x = (r.left.roundToInt() - pad).coerceAtLeast(0)
+        val y = (r.top.roundToInt() - pad).coerceAtLeast(0)
+        lp.x = x
+        lp.y = y
+        lp.width = r.right.roundToInt() + pad - x
+        lp.height = r.bottom.roundToInt() + pad - y
+        // Keep the card where it is on screen.
+        morph.translationX = -x.toFloat()
+        morph.translationY = -y.toFloat()
+        wm.updateViewLayout(root, lp)
     }
 
     private fun setPhotoSize(w: Int, h: Int) {
@@ -492,13 +562,14 @@ internal class Popup(private val app: Context, base: Context, private var alert:
             return "${xy[0]},${xy[1]},${xy[0] + v.width},${xy[1] + v.height}"
         }
         val win = IntArray(2)
-        root.getLocationOnScreen(win)
+        morph.getLocationOnScreen(win)
         fun r(f: RectF) = "${(f.left + win[0]).roundToInt()},${(f.top + win[1]).roundToInt()}," +
             "${(f.right + win[0]).roundToInt()},${(f.bottom + win[1]).roundToInt()}"
         Log.i(
             TAG,
             "Pop-up layout: hole=${r(hole)} holeFromCutout=$holeFromCutout card=${r(morph.to)} " +
-                "photo=${box(photoFrame)} dismiss=${box(dismiss)} open=${box(openApp)} banner=${alert.bannerDp}dp"
+                "photo=${box(photoFrame)} dismiss=${box(dismiss)} open=${box(openApp)} banner=${alert.bannerDp}dp " +
+                "onTop=$aboveBanners"
         )
     }
 

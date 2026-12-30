@@ -273,14 +273,15 @@ class MainActivity : AppCompatActivity() {
 
         steps += Step(
             "Screen-off service",
-            "Turns the screen off after Dismiss or the timer. In Accessibility, open " +
-                "Hub Alert (it may be under \"Downloaded apps\") and turn it on.",
+            "Turns the screen off after Dismiss or the timer, and shows the pop-up above " +
+                "notification banners. In Accessibility, open Hub Alert (it may be under " +
+                "\"Downloaded apps\") and turn it on.",
             ScreenControl.accessibilityEnabled(this), 0, "Turn on"
         ) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
 
         steps += Step(
             "Display over other apps",
-            "Recommended. Needed for the pop-up while you use your phone, and a backup way to open the overlay.",
+            "Recommended. A backup way to show the pop-up (below notification banners) and to open the overlay.",
             Settings.canDrawOverlays(this), 1, "Allow"
         ) { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri())) }
 
