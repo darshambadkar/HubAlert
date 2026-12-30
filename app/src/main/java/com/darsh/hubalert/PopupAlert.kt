@@ -17,6 +17,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.DateFormat
@@ -194,9 +195,32 @@ internal class Popup(private val app: Context, base: Context, private var alert:
         }
     }
 
-    /** Pressing power while it shows: take it away quietly, keep the notification. */
+    /**
+     * Pressing power while it shows: take it away quietly, keep the notification.
+     * The display listener hears it the moment the screen goes off; Android's screen-off broadcast
+     * can take several seconds on a busy phone, so it is only the backup.
+     */
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = close("screen-off", clearFromShade = false, animate = false)
+    }
+    private val displays = app.getSystemService(DisplayManager::class.java)
+    private val power = app.getSystemService(PowerManager::class.java)
+    private val displayWatch = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY && screenOffNow()) {
+                close("screen-off", clearFromShade = false, animate = false)
+            }
+        }
+    }
+
+    private fun screenOffNow(): Boolean {
+        if (!power.isInteractive) return true
+        return when (displays.getDisplay(Display.DEFAULT_DISPLAY)?.state) {
+            Display.STATE_OFF, Display.STATE_DOZE, Display.STATE_DOZE_SUSPEND -> true
+            else -> false
+        }
     }
 
     init {
@@ -218,6 +242,7 @@ internal class Popup(private val app: Context, base: Context, private var alert:
         ContextCompat.registerReceiver(
             app, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        displays.registerDisplayListener(displayWatch, AlertController.main)
         receiverOn = true
         Log.i(TAG, "Pop-up showing \"${alert.title}\" photo=${alert.photo != null} fresh=true")
         root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
@@ -327,6 +352,7 @@ internal class Popup(private val app: Context, base: Context, private var alert:
     private fun unregister() {
         if (!receiverOn) return
         receiverOn = false
+        displays.unregisterDisplayListener(displayWatch)
         try {
             app.unregisterReceiver(screenOff)
         } catch (ignored: Exception) {
