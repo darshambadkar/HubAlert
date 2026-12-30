@@ -13,8 +13,8 @@ android {
         applicationId = "com.darsh.hubalert"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.4.1"
     }
 
     // Sign with your own key in keystore/hubalert.jks (not in the repo) so updates install

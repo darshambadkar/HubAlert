@@ -213,9 +213,17 @@ internal class Popup(
 
     private val timeout = Runnable { close("timeout", clearFromShade = false) }
 
-    /** Moves the countdown bar a few times a second; each step is a redraw, so not more often. */
+    /**
+     * Moves the countdown bar a few times a second; each step is a redraw, so not more often.
+     * Also notices the power button straight away: Android marks the phone as not in use the moment
+     * it is pressed, before the display (which the listeners below wait for) has gone off.
+     */
     private val tick = object : Runnable {
         override fun run() {
+            if (!power.isInteractive) {
+                close("screen-off", clearFromShade = false, animate = false)
+                return
+            }
             val left = deadline - SystemClock.elapsedRealtime()
             if (left <= 0) return
             progress.setProgressCompat((left * 1000 / PopupAlert.SHOW_MS).toInt(), false)
