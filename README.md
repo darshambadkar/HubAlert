@@ -3,7 +3,7 @@
 Shows Godrej Secure Hub's person-detection alerts with the photo: full screen on the lock screen, and as a pop-up while you use the phone.
 
 - When the phone is **locked or the screen is off**: a full-screen overlay over the lock screen (details below).
-- When the phone is **unlocked and in use**: a pop-up over whatever app you're in. It grows out of the front camera hole, fits in the top half of the screen, and is mostly the photo at the photo's own shape. **Dismiss** and **Open app** sit side by side. It hides by itself after **15 seconds** and never takes over the keyboard or the rest of the screen. It uses Android's "Display over other apps", not a notification, and can be turned off in settings.
+- When the phone is **unlocked and in use**: a pop-up over whatever app you're in. It grows out of the front camera hole and is mostly the photo at the photo's own shape. It sits just below Secure Hub's own banner, so the banner never covers the photo (when Secure Hub's banners are off, it moves up to the top half of the screen). **Dismiss** and **Open app** sit side by side. It hides by itself after **15 seconds** and never takes over the keyboard or the rest of the screen. It uses Android's "Display over other apps", not a notification, and can be turned off in settings.
 - Plays a short sound that you choose (phone sounds or any audio file), and can vibrate.
 - **Dismiss** (bottom of the screen) closes the overlay, removes the alert from the notification shade and turns the screen off.
 - If you don't touch it, the screen turns off after **30 seconds** (you can change this). The Secure Hub notification stays in the shade so you can look at it later.

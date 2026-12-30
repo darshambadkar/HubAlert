@@ -23,6 +23,8 @@ data class Alert(
     val time: Long,
     val contentIntent: PendingIntent?,
     val isTest: Boolean = false,
+    /** Rough height of the app's own banner at the top of the screen (heads-up), 0 when it shows none. */
+    val bannerDp: Int = 0,
 )
 
 object ScreenState {

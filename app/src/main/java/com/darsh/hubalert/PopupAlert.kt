@@ -261,8 +261,10 @@ internal class Popup(private val app: Context, base: Context, private var alert:
     }
 
     /** A newer alert, or the same one again with its photo: update in place. */
-    fun update(a: Alert) {
-        val same = alert.key != null && alert.key == a.key
+    fun update(a0: Alert) {
+        val same = alert.key != null && alert.key == a0.key
+        // An update of the same notification brings no new banner: keep the card where it is.
+        val a = if (same) a0.copy(bannerDp = alert.bannerDp) else a0
         alert = a
         a.key?.let { keys.add(it) }
         bind(a)
@@ -430,7 +432,11 @@ internal class Popup(private val app: Context, base: Context, private var alert:
         val availW = s.w - s.insets.left - s.insets.right - 2 * margin
         val cardW = min(availW, (560 * dp).roundToInt())
         val left = s.insets.left + margin + (availW - cardW) / 2
-        val top = maxOf(s.insets.top, hole.bottom.roundToInt()) + (8 * dp).roundToInt()
+        val highest = maxOf(s.insets.top, hole.bottom.roundToInt()) + (8 * dp).roundToInt()
+        // Secure Hub's own banner shows at the top for the first few seconds: start below it so it
+        // never covers the photo. Android puts it just under the status bar.
+        val belowBanner = if (a.bannerDp > 0) s.insets.top + ((8 + a.bannerDp + 8) * dp).roundToInt() else 0
+        val top = maxOf(highest, belowBanner)
         val innerW = cardW - card.paddingLeft - card.paddingRight
 
         // Height of everything except the photo.
@@ -442,7 +448,13 @@ internal class Popup(private val app: Context, base: Context, private var alert:
         val chrome = card.measuredHeight
 
         val portrait = s.h >= s.w
-        val maxBottom = if (portrait) s.h / 2 else s.h - s.insets.bottom - margin
+        // Upper half of the screen; moved down below the banner, it may reach a little further so the
+        // photo keeps its size.
+        val maxBottom = if (portrait) {
+            minOf(s.h / 2 + (top - highest), (s.h * 0.62f).roundToInt())
+        } else {
+            s.h - s.insets.bottom - margin
+        }
         val maxPhotoH = maxOf(maxBottom - top - chrome, (120 * dp).roundToInt())
         val bmp = a.photo
         val aspect = if (bmp != null && bmp.width > 0 && bmp.height > 0) bmp.width.toFloat() / bmp.height else 16f / 9f
@@ -486,7 +498,7 @@ internal class Popup(private val app: Context, base: Context, private var alert:
         Log.i(
             TAG,
             "Pop-up layout: hole=${r(hole)} holeFromCutout=$holeFromCutout card=${r(morph.to)} " +
-                "photo=${box(photoFrame)} dismiss=${box(dismiss)} open=${box(openApp)}"
+                "photo=${box(photoFrame)} dismiss=${box(dismiss)} open=${box(openApp)} banner=${alert.bannerDp}dp"
         )
     }
 

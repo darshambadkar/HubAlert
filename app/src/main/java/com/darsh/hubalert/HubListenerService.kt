@@ -1,6 +1,7 @@
 package com.darsh.hubalert
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -25,6 +26,10 @@ class HubListenerService : NotificationListenerService() {
 
         private var lastSig: String? = null
         private var lastSigAt = 0L
+
+        // Typical heights of Android's notification banner, with a little to spare.
+        private const val BANNER_DP = 104
+        private const val BANNER_WITH_BUTTONS_DP = 156
     }
 
     override fun onListenerConnected() {
@@ -40,16 +45,16 @@ class HubListenerService : NotificationListenerService() {
         super.onDestroy()
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+    override fun onNotificationPosted(sbn: StatusBarNotification?, rankingMap: RankingMap?) {
         sbn ?: return
         try {
-            handle(sbn)
+            handle(sbn, rankingMap)
         } catch (t: Throwable) {
             Log.e(TAG, "Could not handle notification", t)
         }
     }
 
-    private fun handle(sbn: StatusBarNotification) {
+    private fun handle(sbn: StatusBarNotification, rankingMap: RankingMap?) {
         if (sbn.packageName == packageName) return
         val prefs = Prefs(this)
         if (sbn.packageName != prefs.targetPackage) return
@@ -96,8 +101,30 @@ class HubListenerService : NotificationListenerService() {
             photo = p.photo,
             time = sbn.postTime,
             contentIntent = n.contentIntent,
+            bannerDp = if (unlocked) bannerDp(sbn, rankingMap) else 0,
         )
         if (unlocked) PopupAlert.show(this, alert) else AlertController.fire(this, alert)
+    }
+
+    /**
+     * Whether Android also shows Secure Hub's own banner at the top of the screen for this
+     * notification, and roughly how tall it is. The pop-up then sits below the banner, so the banner
+     * never covers the photo. 0 when Android won't show a banner (Secure Hub's "Pop on screen" is
+     * off, or Do Not Disturb hides banners).
+     */
+    private fun bannerDp(sbn: StatusBarNotification, map: RankingMap?): Int {
+        val r = Ranking()
+        val known = try {
+            (map ?: currentRanking)?.getRanking(sbn.key, r) == true
+        } catch (e: Exception) {
+            false
+        }
+        val buttons = !sbn.notification?.actions.isNullOrEmpty()
+        val height = if (buttons) BANNER_WITH_BUTTONS_DP else BANNER_DP
+        if (!known) return height // can't tell: keep the photo clear just in case
+        if (r.importance < NotificationManager.IMPORTANCE_HIGH) return 0
+        if (r.suppressedVisualEffects and NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK != 0) return 0
+        return height
     }
 
     private fun cancelKeys(keys: Collection<String>) {
