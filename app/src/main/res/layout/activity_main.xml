@@ -308,6 +308,27 @@
                         style="@style/SwitchRow"
                         android:layout_marginTop="8dp"
                         android:text="Dismiss also turns the screen off" />
+
+                    <com.google.android.material.divider.MaterialDivider
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="20dp"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginEnd="20dp"
+                        android:layout_marginBottom="4dp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/sw_popup"
+                        style="@style/SwitchRow"
+                        android:text="Pop-up while you use the phone" />
+
+                    <TextView
+                        style="@style/RowText"
+                        android:layout_marginTop="0dp"
+                        android:paddingStart="20dp"
+                        android:paddingEnd="20dp"
+                        android:paddingBottom="12dp"
+                        android:text="When your phone is unlocked, the alert grows out of the front camera with the photo, Dismiss and Open app. It hides by itself after 15 seconds. Needs Display over other apps." />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -482,7 +503,7 @@
                     <TextView
                         style="@style/RowText"
                         android:layout_marginTop="0dp"
-                        android:text="Tap Test in 10 s, then lock your phone. A sample alert appears. The screen turns off when you tap Dismiss or when the timer runs out." />
+                        android:text="Show now shows the pop-up you get while using your phone. For the lock screen alert, tap Test in 10 s and lock your phone: the screen turns off when you tap Dismiss or when the timer runs out." />
 
                     <LinearLayout
                         android:layout_width="match_parent"

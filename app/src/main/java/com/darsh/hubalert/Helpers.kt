@@ -1,6 +1,8 @@
 package com.darsh.hubalert
 
+import android.app.ActivityOptions
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -111,21 +113,22 @@ object TestAlert {
         val app = ctx.applicationContext
         AlertController.main.postDelayed({
             val pkg = Prefs(app).targetPackage
-            AlertController.fire(
-                app,
-                Alert(
-                    id = AlertController.newId(),
-                    key = null,
-                    pkg = pkg,
-                    appLabel = TargetApps.label(app, pkg) ?: "Godrej Secure Hub",
-                    title = "Human detected (test)",
-                    text = "Front door camera · this is only a test",
-                    photo = samplePhoto(),
-                    time = System.currentTimeMillis(),
-                    contentIntent = null,
-                    isTest = true,
-                )
+            val alert = Alert(
+                id = AlertController.newId(),
+                key = null,
+                pkg = pkg,
+                appLabel = TargetApps.label(app, pkg) ?: "Godrej Secure Hub",
+                title = "Human detected (test)",
+                text = "Front door camera · this is only a test",
+                photo = samplePhoto(),
+                time = System.currentTimeMillis(),
+                contentIntent = null,
+                isTest = true,
             )
+            // Same choice as a real alert: a pop-up while the phone is in use, else the lock screen overlay.
+            val unlocked = !ScreenState.isLockedOrOff(app) && AlertController.overlay == null
+            if (unlocked && PopupAlert.unavailableReason(app) == null) PopupAlert.show(app, alert)
+            else AlertController.fire(app, alert)
         }, delayMs)
     }
 
@@ -150,6 +153,36 @@ object TestAlert {
         p.textSize = 34f
         c.drawText("TEST  ·  CAM 1", 28f, 54f, p)
         return b
+    }
+}
+
+/** Opens an alert in the watched app: the notification's own action if it has one, else the app. */
+object AppOpener {
+    fun open(ctx: Context, a: Alert): Boolean {
+        a.contentIntent?.let { pi ->
+            try {
+                val opts = if (Build.VERSION.SDK_INT >= 34) {
+                    @Suppress("DEPRECATION")
+                    ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                        .toBundle()
+                } else {
+                    null
+                }
+                pi.send(ctx, 0, null, null, null, null, opts)
+                return true
+            } catch (e: Exception) {
+                Log.w("HubAlert", "Could not open the notification's own action", e)
+            }
+        }
+        val launch = ctx.packageManager.getLaunchIntentForPackage(a.pkg) ?: return false
+        return try {
+            ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (e: Exception) {
+            Log.w("HubAlert", "Could not open ${a.pkg}", e)
+            false
+        }
     }
 }
 

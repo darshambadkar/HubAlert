@@ -39,6 +39,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("off_on_dismiss", true)
         set(v) = sp.edit().putBoolean("off_on_dismiss", v).apply()
 
+    /** While the phone is unlocked, show a small pop-up over other apps instead of nothing. */
+    var popupWhenUnlocked: Boolean
+        get() = sp.getBoolean("popup_unlocked", true)
+        set(v) = sp.edit().putBoolean("popup_unlocked", v).apply()
+
     var bypassSilent: Boolean
         get() = sp.getBoolean("bypass_silent", false)
         set(v) = sp.edit().putBoolean("bypass_silent", v).apply()

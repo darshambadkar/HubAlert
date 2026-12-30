@@ -36,6 +36,7 @@ object AlertController {
     fun fire(ctx: Context, alert: Alert) {
         val app = ctx.applicationContext
         main.post {
+            PopupAlert.hideNow("lock screen alert")
             val ov = overlay
             if (ov != null && !ov.isFinishing) {
                 val prev = current

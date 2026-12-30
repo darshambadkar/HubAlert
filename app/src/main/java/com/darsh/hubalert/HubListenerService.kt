@@ -71,37 +71,33 @@ class HubListenerService : NotificationListenerService() {
         lastSigAt = tick
         val now = System.currentTimeMillis()
 
+        // Phone in use: a pop-up over the app you are in. While the lock screen overlay is up it is
+        // what keeps the screen on, so a newer alert updates the overlay instead.
+        val unlocked = !ScreenState.isLockedOrOff(this) && AlertController.overlay == null
         val rejected = when {
             !prefs.enabled -> "Not shown: alerts are turned off"
             else -> prefs.rejectReason(p.allText, p.photo != null)
-                // While the overlay is up it is what keeps the screen on, so a newer alert updates it.
-                ?: if (!ScreenState.isLockedOrOff(this) && AlertController.overlay == null) {
-                    "Not shown: phone was unlocked"
-                } else {
-                    null
-                }
+                ?: if (unlocked) PopupAlert.unavailableReason(this)?.let { "Not shown: phone was unlocked ($it)" } else null
         }
 
-        val result = rejected ?: "Shown on lock screen"
+        val result = rejected ?: if (unlocked) "Shown as pop-up" else "Shown on lock screen"
         AlertLog.add(this, AlertLog.Entry(now, p.title, p.text, p.photoKind, result))
         Log.i(TAG, "Notification \"${p.title}\" (${p.photoKind}): $result")
         if (rejected != null) return
 
         val label = TargetApps.label(this, sbn.packageName) ?: "Secure Hub"
-        AlertController.fire(
-            this,
-            Alert(
-                id = AlertController.newId(),
-                key = sbn.key,
-                pkg = sbn.packageName,
-                appLabel = label,
-                title = p.title,
-                text = p.text,
-                photo = p.photo,
-                time = sbn.postTime,
-                contentIntent = n.contentIntent,
-            )
+        val alert = Alert(
+            id = AlertController.newId(),
+            key = sbn.key,
+            pkg = sbn.packageName,
+            appLabel = label,
+            title = p.title,
+            text = p.text,
+            photo = p.photo,
+            time = sbn.postTime,
+            contentIntent = n.contentIntent,
         )
+        if (unlocked) PopupAlert.show(this, alert) else AlertController.fire(this, alert)
     }
 
     private fun cancelKeys(keys: Collection<String>) {

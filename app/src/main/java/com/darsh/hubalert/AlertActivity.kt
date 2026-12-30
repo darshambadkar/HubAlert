@@ -1,13 +1,11 @@
 package com.darsh.hubalert
 
-import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.format.DateFormat
@@ -198,29 +196,7 @@ class AlertActivity : AppCompatActivity() {
     }
 
     private fun launchTarget(a: Alert) {
-        var opened = false
-        a.contentIntent?.let { pi ->
-            try {
-                val opts = if (Build.VERSION.SDK_INT >= 34) {
-                    @Suppress("DEPRECATION")
-                    ActivityOptions.makeBasic()
-                        .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-                        .toBundle()
-                } else null
-                pi.send(this, 0, null, null, null, null, opts)
-                opened = true
-            } catch (e: Exception) {
-                // fall back to the launcher icon below
-            }
-        }
-        if (!opened) {
-            packageManager.getLaunchIntentForPackage(a.pkg)?.let {
-                try {
-                    startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (ignored: Exception) {
-                }
-            }
-        }
+        AppOpener.open(this, a)
         close(turnOff = false, clearFromShade = false)
     }
 

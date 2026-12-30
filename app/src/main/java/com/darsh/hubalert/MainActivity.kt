@@ -138,6 +138,7 @@ class MainActivity : AppCompatActivity() {
         switch(R.id.sw_match_all, prefs.matchAll) { prefs.matchAll = it; updateKeywordState() }
         switch(R.id.sw_require_photo, prefs.requirePhoto) { prefs.requirePhoto = it }
         switch(R.id.sw_off_dismiss, prefs.offOnDismiss) { prefs.offOnDismiss = it }
+        switch(R.id.sw_popup, prefs.popupWhenUnlocked) { prefs.popupWhenUnlocked = it; refreshStatus() }
         switch(R.id.sw_bypass, prefs.bypassSilent) { prefs.bypassSilent = it }
         switch(R.id.sw_vibrate, prefs.vibrate) { prefs.vibrate = it }
         switch(R.id.sw_sleep, prefs.sleepEnabled) { prefs.sleepEnabled = it; refreshSleep(); refreshStatus() }
@@ -220,7 +221,11 @@ class MainActivity : AppCompatActivity() {
             else -> {
                 icon.setImageResource(R.drawable.ic_check_circle)
                 title.text = "Ready"
-                text.text = "Person alerts from Secure Hub will appear on your lock screen."
+                text.text = if (PopupAlert.unavailableReason(this) == null) {
+                    "Person alerts from Secure Hub will appear on your lock screen, and as a pop-up while you use your phone."
+                } else {
+                    "Person alerts from Secure Hub will appear on your lock screen."
+                }
             }
         }
         val bg = MaterialColors.getColor(card, bgAttr)
@@ -275,7 +280,7 @@ class MainActivity : AppCompatActivity() {
 
         steps += Step(
             "Display over other apps",
-            "Recommended. A backup way to open the overlay.",
+            "Recommended. Needed for the pop-up while you use your phone, and a backup way to open the overlay.",
             Settings.canDrawOverlays(this), 1, "Allow"
         ) { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri())) }
 
