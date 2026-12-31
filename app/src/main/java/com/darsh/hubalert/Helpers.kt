@@ -148,10 +148,7 @@ object TestAlert {
         p.strokeWidth = 6f
         p.color = Color.rgb(255, 90, 95)
         c.drawRect(RectF(w / 2f - 210f, h * 0.18f, w / 2f + 210f, h - 20f), p)
-        p.style = Paint.Style.FILL
-        p.color = Color.WHITE
-        p.textSize = 34f
-        c.drawText("TEST  ·  CAM 1", 28f, 54f, p)
+        // No words in the picture: nothing should cover the person.
         return b
     }
 }
