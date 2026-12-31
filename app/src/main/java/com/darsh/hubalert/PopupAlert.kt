@@ -28,11 +28,14 @@ import android.view.Display
 import android.view.DisplayCutout
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.Surface
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -41,12 +44,20 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.util.Date
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * The pop-up shown over other apps ("Display over other apps") while the phone is unlocked.
@@ -139,10 +150,40 @@ internal class Popup(
 
     private companion object {
         const val TAG = "HubAlert"
-        // Material 3 motion: "emphasized decelerate" to come in, "emphasized accelerate" to go.
-        val ENTER: TimeInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
-        val EXIT: TimeInterpolator = PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
         val RESIZE: TimeInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+
+        // Coming in: a black drop swells out of the camera hole, then springs open into the card.
+        const val EMERGE_MS = 170f
+        const val SPRING_MS = 720f
+        /** Lets the card overshoot its size by about a tenth and settle back: the bounce. */
+        val SPRING = Spring(damping = 0.58, peakMs = 260.0, durationMs = SPRING_MS.toDouble())
+        /** How much of the spring's overshoot becomes extra size (all of it would push the card off screen). */
+        const val BOUNCE = 0.45f
+
+        // Going away: a small breath in, back down to the drop, then up into the hole.
+        const val INHALE_MS = 90f
+        const val SHRINK_MS = 240f
+        const val SWALLOW_MS = 150f
+        const val INHALE = 0.035f
+        val DECELERATE: TimeInterpolator = PathInterpolator(0.2f, 0.8f, 0.4f, 1f)
+        val ACCELERATE: TimeInterpolator = PathInterpolator(0.5f, 0f, 0.85f, 0.6f)
+
+        /**
+         * The drop is a capsule stretched down out of the hole, a little wider than it so the hole sits
+         * inside its rounded top: its width, and how far it reaches below the hole, in hole diameters.
+         */
+        const val DROP_WIDTH = 1.2f
+        const val DROP_REACH = 0.6f
+
+        /**
+         * Camera holes measured from phones' own display settings (config_mainBuiltInDisplayCutout),
+         * for when the phone doesn't tell apps where its hole is, or only gives the box around it.
+         */
+        val KNOWN_HOLES = listOf(
+            // OnePlus Nord CE 2 Lite 5G (OP535DL1, "oscar"; CPH2381, CPH2409): a 68 px circle centred
+            // 99 px from the left and 68.5 px from the top of its 1080 x 2412 screen.
+            KnownHole(setOf("OP535DL1", "oscar"), setOf("CPH2381", "CPH2409"), 1080, 99f, 68.5f, 34f),
+        )
     }
 
     var closing = false
@@ -166,9 +207,15 @@ internal class Popup(
 
     private val surface = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorSurfaceContainer, Color.DKGRAY)
 
-    /** The camera hole, in window coordinates. The card grows out of it and shrinks back into it. */
+    /** The camera hole, in window coordinates (a circle). The card comes out of it and goes back into it. */
     private val hole = RectF()
-    private var holeFromCutout = false
+    /** Where [hole] came from, for the log: the phone's cutout, the list of known phones, or a guess. */
+    private var holeFrom = ""
+    /** A black drop stretched out of the hole: the first step coming in and the last going out. */
+    private val drop = RectF()
+    /** Where the window really is on screen (it should be the top-left corner). */
+    private val windowAt = IntArray(2)
+    private val fullElevation = morph.elevation
 
     private val lp = WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT,
@@ -178,9 +225,10 @@ internal class Popup(
         } else {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         },
-        // Not focusable and not touch-modal: typing, Back and touches outside go to the app you are using.
+        // What you see never takes a touch or the keyboard: touches go through it to the app or the
+        // status bar, except on the card, where the touch area below passes them in.
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
         PixelFormat.TRANSLUCENT,
@@ -200,12 +248,53 @@ internal class Popup(
         }
     }
 
+    /**
+     * An invisible window exactly over the card that takes its touches and hands them to the card.
+     * The window you see never has to move or change size (which on Android can show a frame of the
+     * card in the wrong place), yet touches around the card still reach what is underneath.
+     */
+    @SuppressLint("ClickableViewAccessibility") // the touches are clicks on the card's own buttons
+    private val touchArea = View(ctx).apply {
+        setOnTouchListener { _, ev ->
+            handOver(ev)
+            true
+        }
+        // For screen readers, which can't reach the window you see: the same two buttons.
+        ViewCompat.addAccessibilityAction(this, "Dismiss") { _, _ ->
+            close("dismiss", clearFromShade = true)
+            true
+        }
+        ViewCompat.addAccessibilityAction(this, "Open app") { _, _ ->
+            openInApp()
+            true
+        }
+    }
+
+    private val touchLp = WindowManager.LayoutParams(
+        0,
+        0,
+        lp.type,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSPARENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        title = "HubAlertPopupTouch"
+        windowAnimations = 0
+        layoutInDisplayCutoutMode = lp.layoutInDisplayCutoutMode
+        if (Build.VERSION.SDK_INT >= 30) {
+            fitInsetsTypes = 0
+            fitInsetsSides = 0
+        }
+    }
+
     private val keys = LinkedHashSet<String>()
     private var added = false
-    /** Window height while it covers the whole width (needed while the card grows out of the hole). */
+    private var touchAdded = false
+    /** Height of the window: the top of the screen down to just below the card. */
     private var fullHeight = 0
-    /** True while the window is cut down to the card, so touches around it reach what's underneath. */
-    private var compact = false
     private var drawn = false
     private var deadline = 0L
     private var anim: ValueAnimator? = null
@@ -269,12 +358,16 @@ internal class Popup(
         bind(alert)
         layout(alert)
         alert.key?.let { keys.add(it) }
-        // Start as a black dot exactly over the camera hole.
-        morph.from.set(hole)
-        morph.fromRadius = hole.width() / 2f
-        applyProgress(0f, fromHole = true)
+        // Start as a black dot exactly over the camera hole, with no shadow (it would ring the hole).
+        frame(hole, hole.width() / 2f, 0f, 0f, 0f)
         wm.addView(root, lp)
         added = true
+        try {
+            wm.addView(touchArea, touchLp)
+            touchAdded = true
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not add the pop-up's touch area", e)
+        }
         ContextCompat.registerReceiver(
             app, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED
         )
@@ -286,8 +379,10 @@ internal class Popup(
                 root.viewTreeObserver.removeOnPreDrawListener(this)
                 drawn = true
                 if (closing) return true
+                followWindow()
+                placeTouchArea(apply = true)
                 logLayout()
-                morphTo(1f, 450, ENTER, fromHole = true) { compactWindow() }
+                animateIn()
                 return true
             }
         })
@@ -305,23 +400,19 @@ internal class Popup(
         a.key?.let { keys.add(it) }
         bind(a)
         val old = morph.currentRect(RectF())
+        val oldRadius = morph.currentRadius
         layout(a)
         wm.updateViewLayout(root, lp)
+        placeTouchArea(apply = true)
+        // If it is not on screen yet, it simply comes out of the camera hole at the new size.
         if (drawn) {
             // Glide from the old size to the new one (e.g. the photo arrived and has another shape).
-            morph.from.set(old)
-            morph.fromRadius = morph.toRadius
-            card.alpha = 1f
-            applyProgress(0f, fromHole = false)
-            morphTo(1f, 300, RESIZE, fromHole = false) {
-                morph.from.set(hole)
-                morph.fromRadius = hole.width() / 2f
-                compactWindow()
-            }
-        } else {
-            // Not on screen yet: it will still grow out of the camera hole, to the new size.
-            morph.from.set(hole)
-            morph.fromRadius = hole.width() / 2f
+            card.scaleX = 1f
+            card.scaleY = 1f
+            play(300f, { t ->
+                val u = RESIZE.getInterpolation(t / 300f)
+                frame(lerp(old, morph.to, u, shapeA), lerp(oldRadius, morph.toRadius, u), 1f, 1f, 1f)
+            }) {}
         }
         Log.i(TAG, "Pop-up showing \"${a.title}\" photo=${a.photo != null} fresh=${!same} onTop=$aboveBanners")
         root.post { if (!closing) logLayout() }
@@ -348,11 +439,9 @@ internal class Popup(
             removeNow()
             return
         }
-        // Shrink back into the camera hole.
-        expandWindow()
-        morph.from.set(hole)
-        morph.fromRadius = hole.width() / 2f
-        morphTo(0f, 260, EXIT, fromHole = true) { removeNow() }
+        // Back into the camera hole; touches already go to what's underneath.
+        removeTouchArea()
+        animateOut { removeNow() }
     }
 
     fun removeNow() {
@@ -361,6 +450,7 @@ internal class Popup(
         AlertController.main.removeCallbacks(tick)
         AlertController.main.removeCallbacks(timeout)
         unregister()
+        removeTouchArea()
         if (added) {
             added = false
             try {
@@ -404,6 +494,7 @@ internal class Popup(
         val time = DateFormat.getTimeFormat(app).format(Date(a.time))
         photoFrame.contentDescription = listOf(a.title.ifBlank { "Person detected" }, a.text, a.appLabel, time)
             .filter { it.isNotBlank() }.joinToString(", ")
+        touchArea.contentDescription = photoFrame.contentDescription
         if (a.photo != null) {
             photo.setImageBitmap(a.photo)
             noPhoto.visibility = View.GONE
@@ -443,24 +534,66 @@ internal class Popup(
     }
 
     /** Where the front camera hole is. On phones without one, a spot at the top left. */
+    /**
+     * Finds the camera hole. Best is the phone's own outline of it; if the phone only gives the box
+     * the hole sits in (or nothing), a phone measured beforehand uses its known hole; else a guess.
+     */
     private fun findHole(s: Screen) {
-        var r: RectF? = null
         val c = s.cutout
-        if (c != null) {
-            if (Build.VERSION.SDK_INT >= 31) {
-                c.cutoutPath?.let { path ->
-                    val b = RectF()
-                    path.computeBounds(b, true)
-                    if (!b.isEmpty) r = b
-                }
+        var box: RectF? = null
+        if (c != null && Build.VERSION.SDK_INT >= 31) {
+            c.cutoutPath?.let { path ->
+                val b = RectF()
+                path.computeBounds(b, true)
+                if (!b.isEmpty) box = b
             }
-            if (r == null) c.boundingRects.filter { !it.isEmpty }.minByOrNull { it.top }?.let { r = RectF(it) }
         }
-        holeFromCutout = r != null
-        val bar = if (s.insets.top > 0) s.insets.top.toFloat() else 24 * dp
-        val box = r ?: RectF(s.insets.left + bar * 0.75f, bar * 0.25f, s.insets.left + bar * 1.25f, bar * 0.75f)
-        val d = min(box.width(), box.height())
-        hole.set(box.centerX() - d / 2, box.centerY() - d / 2, box.centerX() + d / 2, box.centerY() + d / 2)
+        if (box == null && c != null) c.boundingRects.filter { !it.isEmpty }.minByOrNull { it.top }?.let { box = RectF(it) }
+        val b = box
+        val known = knownHole(s)
+        val r = when {
+            b != null && looksLikeHole(b, s) -> b.also { holeFrom = "phone" }
+            known != null -> known.also { holeFrom = "known phone" }
+            b != null -> b.also { holeFrom = "phone box" }
+            else -> {
+                holeFrom = "guess"
+                val bar = if (s.insets.top > 0) s.insets.top.toFloat() else 24 * dp
+                RectF(s.insets.left + bar * 0.75f, bar * 0.25f, s.insets.left + bar * 1.25f, bar * 0.75f)
+            }
+        }
+        val d = min(r.width(), r.height())
+        val cx = r.centerX() - windowAt[0]
+        val cy = r.centerY() - windowAt[1]
+        hole.set(cx - d / 2, cy - d / 2, cx + d / 2, cy + d / 2)
+        val half = d * DROP_WIDTH / 2
+        drop.set(cx - half, cy - half, cx + half, cy + d / 2 + d * DROP_REACH)
+    }
+
+    /** A camera hole is round and away from the screen's edges; a box from the corner is only the area around it. */
+    private fun looksLikeHole(b: RectF, s: Screen): Boolean =
+        abs(b.width() - b.height()) <= 0.2f * max(b.width(), b.height()) &&
+            b.left > 1f && b.top > 1f && b.right < s.w - 1f
+
+    private fun knownHole(s: Screen): RectF? {
+        val k = KNOWN_HOLES.firstOrNull { Build.DEVICE in it.devices || Build.PRODUCT in it.devices || Build.MODEL in it.models }
+            ?: return null
+        // Measured upright; the same hole at another screen resolution scales with the width.
+        if (displays.getDisplay(Display.DEFAULT_DISPLAY)?.rotation != Surface.ROTATION_0 || s.w > s.h) return null
+        val f = s.w.toFloat() / k.screenW
+        return RectF((k.cx - k.r) * f, (k.cy - k.r) * f, (k.cx + k.r) * f, (k.cy + k.r) * f)
+    }
+
+    /** The hole is in screen coordinates; if the phone put the window anywhere but the corner, follow it. */
+    private fun followWindow() {
+        val at = IntArray(2)
+        morph.getLocationOnScreen(at)
+        if (at[0] == windowAt[0] && at[1] == windowAt[1]) return
+        Log.i(TAG, "Pop-up window is at ${at[0]},${at[1]}, not the screen corner: moving the hole to match")
+        val dx = (at[0] - windowAt[0]).toFloat()
+        val dy = (at[1] - windowAt[1]).toFloat()
+        at.copyInto(windowAt)
+        hole.offset(-dx, -dy)
+        drop.offset(-dx, -dy)
     }
 
     /** Sizes the card so it is mostly photo, at the photo's shape, within the top half of the screen. */
@@ -517,42 +650,40 @@ internal class Popup(
         // Full width from the top of the screen, so the card can grow out of the camera hole.
         fullHeight = top + cardH + (24 * dp).roundToInt()
         morph.layoutParams = FrameLayout.LayoutParams(s.w, fullHeight)
-        compact = true
-        expandWindow(apply = false)
-    }
-
-    /** The whole top of the screen: needed while the card grows out of the hole or shrinks back. */
-    private fun expandWindow(apply: Boolean = true) {
-        if (!compact) return
-        compact = false
         lp.x = 0
         lp.y = 0
         lp.width = WindowManager.LayoutParams.MATCH_PARENT
         lp.height = fullHeight
-        morph.translationX = 0f
-        morph.translationY = 0f
-        if (apply && added) wm.updateViewLayout(root, lp)
+        placeTouchArea(apply = false)
     }
 
-    /**
-     * Just the card and its shadow, once it has finished growing. The rest of the window would
-     * otherwise swallow touches meant for the app below, or for the status bar.
-     */
-    private fun compactWindow() {
-        if (closing || !added || compact) return
-        compact = true
-        val pad = (16 * dp).roundToInt()
+    /** Puts the touch area exactly over the card (on screen). */
+    private fun placeTouchArea(apply: Boolean) {
         val r = morph.to
-        val x = (r.left.roundToInt() - pad).coerceAtLeast(0)
-        val y = (r.top.roundToInt() - pad).coerceAtLeast(0)
-        lp.x = x
-        lp.y = y
-        lp.width = r.right.roundToInt() + pad - x
-        lp.height = r.bottom.roundToInt() + pad - y
-        // Keep the card where it is on screen.
-        morph.translationX = -x.toFloat()
-        morph.translationY = -y.toFloat()
-        wm.updateViewLayout(root, lp)
+        touchLp.x = r.left.roundToInt() + windowAt[0]
+        touchLp.y = r.top.roundToInt() + windowAt[1]
+        touchLp.width = r.width().roundToInt()
+        touchLp.height = r.height().roundToInt()
+        if (apply && touchAdded) wm.updateViewLayout(touchArea, touchLp)
+    }
+
+    /** A touch on the touch area, handed to the card in the window you see (same place on screen). */
+    private fun handOver(ev: MotionEvent) {
+        if (closing) return
+        val e = MotionEvent.obtain(ev)
+        e.offsetLocation((touchLp.x - windowAt[0]).toFloat(), (touchLp.y - windowAt[1]).toFloat())
+        root.dispatchTouchEvent(e)
+        e.recycle()
+    }
+
+    private fun removeTouchArea() {
+        if (!touchAdded) return
+        touchAdded = false
+        try {
+            wm.removeViewImmediate(touchArea)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not remove the pop-up's touch area", e)
+        }
     }
 
     private fun setPhotoSize(w: Int, h: Int) {
@@ -575,7 +706,7 @@ internal class Popup(
             "${(f.right + win[0]).roundToInt()},${(f.bottom + win[1]).roundToInt()}"
         Log.i(
             TAG,
-            "Pop-up layout: hole=${r(hole)} holeFromCutout=$holeFromCutout card=${r(morph.to)} " +
+            "Pop-up layout: hole=${r(hole)} holeFrom=$holeFrom drop=${r(drop)} card=${r(morph.to)} " +
                 "photo=${box(photoFrame)} dismiss=${box(dismiss)} open=${box(openApp)} banner=${alert.bannerDp}dp " +
                 "onTop=$aboveBanners"
         )
@@ -583,23 +714,105 @@ internal class Popup(
 
     // ------------------------------------------------------------------ animation
 
-    private fun applyProgress(p: Float, fromHole: Boolean) {
-        morph.progress = p
-        if (fromHole) {
-            // Black like the hole at first, then the card's own color; the content fades in late.
-            morph.setBackgroundColor(ColorUtils.blendARGB(Color.BLACK, surface, (p / 0.5f).coerceIn(0f, 1f)))
-            card.alpha = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f)
-        } else {
-            morph.setBackgroundColor(surface)
+    private val shapeA = RectF()
+    private val shapeB = RectF()
+    private val outFrom = RectF()
+    private var outFromRadius = 0f
+    private var outFromColor = 1f
+    private var outFromContent = 1f
+    private var outFromLift = 1f
+    private var colorNow = 0f
+    private var bounced = false
+
+    /**
+     * Draws one step: the shape [r] with corners [radius]; its color from black (like the hole, at 0)
+     * to the card's own (1); the photo and buttons from hidden to shown; the shadow from none to full.
+     */
+    private fun frame(r: RectF, radius: Float, color: Float, content: Float, lift: Float) {
+        morph.setShape(r, radius)
+        colorNow = color.coerceIn(0f, 1f)
+        morph.setBackgroundColor(ColorUtils.blendARGB(Color.BLACK, surface, colorNow))
+        card.alpha = content.coerceIn(0f, 1f)
+        morph.elevation = fullElevation * lift.coerceIn(0f, 1f)
+    }
+
+    /** The photo and buttons swell and settle with the card's bounce. */
+    private fun scaleContent(k: Float) {
+        card.pivotX = card.width / 2f
+        card.pivotY = card.height / 2f
+        card.scaleX = k
+        card.scaleY = k
+    }
+
+    /**
+     * Out of the camera hole: a black drop swells out of it, then springs open into the card,
+     * overshooting a little and settling (the bounce). Color, photo and shadow come in on the way.
+     */
+    private fun animateIn() {
+        bounced = false
+        play(EMERGE_MS + SPRING_MS, ::enterStep) {
+            scaleContent(1f)
+            frame(morph.to, morph.toRadius, 1f, 1f, 1f)
         }
     }
 
-    private fun morphTo(target: Float, ms: Long, interp: TimeInterpolator, fromHole: Boolean, end: (() -> Unit)? = null) {
+    private fun enterStep(t: Float) {
+        if (t < EMERGE_MS) {
+            val r = lerp(hole, drop, DECELERATE.getInterpolation(t / EMERGE_MS), shapeA)
+            frame(r, r.width() / 2f, 0f, 0f, 0f)
+            return
+        }
+        val s = SPRING.getInterpolation((t - EMERGE_MS) / SPRING_MS)
+        if (s >= 1f) bounced = true
+        if (bounced) {
+            // Fully open: from here it only swells and settles around its own centre.
+            val k = 1f + (s - 1f) * BOUNCE
+            scaleContent(k)
+            frame(grow(morph.to, k, shapeA), morph.toRadius, 1f, 1f, 1f)
+        } else {
+            frame(lerp(drop, morph.to, s, shapeA), lerp(drop.width() / 2f, morph.toRadius, s), (s - 0.08f) / 0.4f, (s - 0.45f) / 0.45f, s)
+        }
+    }
+
+    /** Back into the camera hole: a small breath in, down to the black drop, then up into the hole. */
+    private fun animateOut(done: () -> Unit) {
+        morph.currentRect(outFrom)
+        outFromRadius = morph.currentRadius
+        outFromColor = colorNow
+        outFromContent = card.alpha
+        outFromLift = morph.elevation / fullElevation.coerceAtLeast(0.01f)
+        val startScale = card.scaleX
+        play(INHALE_MS + SHRINK_MS + SWALLOW_MS, { t -> exitStep(t, startScale) }) { done() }
+    }
+
+    private fun exitStep(t: Float, startScale: Float) {
+        when {
+            t < INHALE_MS -> {
+                val u = DECELERATE.getInterpolation(t / INHALE_MS)
+                scaleContent(startScale * (1f + INHALE * u))
+                frame(grow(outFrom, 1f + INHALE * u, shapeA), outFromRadius, outFromColor, outFromContent * (1f - u), outFromLift)
+            }
+            t < INHALE_MS + SHRINK_MS -> {
+                val u = ACCELERATE.getInterpolation((t - INHALE_MS) / SHRINK_MS)
+                val r = lerp(grow(outFrom, 1f + INHALE, shapeB), drop, u, shapeA)
+                frame(r, lerp(outFromRadius, drop.width() / 2f, u), outFromColor * (1f - u / 0.6f), 0f, outFromLift * (1f - u))
+            }
+            else -> {
+                // Smaller than the hole at the end, so nothing is left showing around it.
+                val u = ACCELERATE.getInterpolation(((t - INHALE_MS - SHRINK_MS) / SWALLOW_MS).coerceAtMost(1f))
+                val r = lerp(drop, grow(hole, 0.9f, shapeB), u, shapeA)
+                frame(r, r.width() / 2f, 0f, 0f, 0f)
+            }
+        }
+    }
+
+    /** Calls [step] with the time in ms (as at normal animation speed) over [ms], then [end]. */
+    private fun play(ms: Float, step: (Float) -> Unit, end: () -> Unit) {
         anim?.cancel()
-        anim = ValueAnimator.ofFloat(morph.progress, target).apply {
-            duration = ms
-            interpolator = interp
-            addUpdateListener { applyProgress(it.animatedValue as Float, fromHole) }
+        anim = ValueAnimator.ofFloat(0f, ms).apply {
+            duration = ms.toLong()
+            interpolator = LinearInterpolator()
+            addUpdateListener { step(it.animatedValue as Float) }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
                 override fun onAnimationCancel(animation: Animator) {
@@ -607,51 +820,88 @@ internal class Popup(
                 }
 
                 override fun onAnimationEnd(animation: Animator) {
-                    if (!cancelled) end?.invoke()
+                    if (!cancelled) end()
                 }
             })
             start()
         }
     }
+
+    private fun lerp(a: Float, b: Float, f: Float) = a + (b - a) * f
+
+    private fun lerp(a: RectF, b: RectF, f: Float, out: RectF): RectF {
+        out.set(lerp(a.left, b.left, f), lerp(a.top, b.top, f), lerp(a.right, b.right, f), lerp(a.bottom, b.bottom, f))
+        return out
+    }
+
+    /** [r] made [k] times its size around its centre. */
+    private fun grow(r: RectF, k: Float, out: RectF): RectF {
+        val hw = r.width() / 2f * k
+        val hh = r.height() / 2f * k
+        val cx = r.centerX()
+        val cy = r.centerY()
+        out.set(cx - hw, cy - hh, cx + hw, cy + hh)
+        return out
+    }
+}
+
+/** A camera hole measured on a phone ([devices] are Build.DEVICE or PRODUCT names), in its pixels. */
+internal class KnownHole(
+    val devices: Set<String>,
+    val models: Set<String>,
+    val screenW: Int,
+    val cx: Float,
+    val cy: Float,
+    val r: Float,
+)
+
+/**
+ * A spring let go at 0 and pulled to 1. With [damping] below 1 it overshoots and settles: a bounce.
+ * It is furthest past 1 at [peakMs]; [durationMs] is the whole animation, by when it has settled.
+ */
+internal class Spring(private val damping: Double, peakMs: Double, private val durationMs: Double) : TimeInterpolator {
+    private val wd = PI / (peakMs / 1000.0)
+    private val wn = wd / sqrt(1 - damping * damping)
+
+    override fun getInterpolation(x: Float): Float {
+        if (x >= 1f) return 1f
+        val t = x * durationMs / 1000.0
+        val e = exp(-damping * wn * t)
+        return (1 - e * (cos(wd * t) + damping * wn / wd * sin(wd * t))).toFloat()
+    }
 }
 
 /**
- * Holds the card. Its visible shape (and shadow) is a rounded rectangle that moves from [from]
- * (the camera hole, a circle) to [to] (the card) as [progress] goes from 0 to 1.
+ * Holds the card. Its visible shape (and shadow) is a rounded rectangle set step by step by the
+ * animation: the camera hole (a circle) at first, then the card ([to]).
  */
 class MorphLayout @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context, attrs) {
-    val from = RectF()
+    /** Where the card sits once open, and its corner radius. */
     val to = RectF()
-    var fromRadius = 0f
     var toRadius = 0f
 
-    var progress = 1f
-        set(v) {
-            field = v
-            invalidateOutline()
-        }
+    private val shape = RectF()
+    var currentRadius = 0f
+        private set
+
+    fun setShape(r: RectF, radius: Float) {
+        shape.set(r)
+        currentRadius = radius
+        invalidateOutline()
+    }
 
     fun currentRect(out: RectF): RectF {
-        val p = progress
-        out.set(
-            from.left + (to.left - from.left) * p,
-            from.top + (to.top - from.top) * p,
-            from.right + (to.right - from.right) * p,
-            from.bottom + (to.bottom - from.bottom) * p,
-        )
+        out.set(shape)
         return out
     }
 
     init {
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
-            private val r = RectF()
             override fun getOutline(view: View, outline: Outline) {
-                currentRect(r)
-                val radius = (fromRadius + (toRadius - fromRadius) * progress)
-                    .coerceIn(0f, min(r.width(), r.height()) / 2f)
+                val radius = currentRadius.coerceIn(0f, min(shape.width(), shape.height()) / 2f)
                 outline.setRoundRect(
-                    r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt(), radius
+                    shape.left.roundToInt(), shape.top.roundToInt(), shape.right.roundToInt(), shape.bottom.roundToInt(), radius
                 )
             }
         }

@@ -94,6 +94,17 @@ class MainActivity : AppCompatActivity() {
         Ui.padForInsets(findViewById(R.id.scroll), top = false)
         AlertController.ensureChannel(this)
         bindSettings()
+        showVersion()
+    }
+
+    /** So it is easy to check which version is installed. */
+    private fun showVersion() {
+        val name = try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (e: Exception) {
+            null
+        }
+        findViewById<TextView>(R.id.app_version).text = "Hub Alert ${name ?: ""}".trim()
     }
 
     /** Keeps the status card right (e.g. "Sleep mode") while this screen stays open. */
